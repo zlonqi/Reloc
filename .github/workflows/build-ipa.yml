@@ -2,7 +2,7 @@ name: Build Reloc-ready IPA
 
 on:
   push:
-    branches: [main]
+    branches: [reloc-ready]
   workflow_dispatch:
 
 jobs:
