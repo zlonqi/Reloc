@@ -1,0 +1,73 @@
+# Reloc 云端编译（无需 MacBook）
+# 用法：把这个文件放到仓库的 .github/workflows/build-ipa.yml，
+# 然后在 GitHub 仓库页面 Actions → Build IPA → Run workflow，跑完在 Artifacts 里下载 Reloc.ipa。
+# 仓库是公开的，GitHub Actions 对公开仓库免费，不耗免费额度。
+# 产物是未签名 IPA，安装方式见文件末尾注释。
+
+name: Build v1.0.7 IPA
+
+on:
+  workflow_dispatch: # 手动触发：在 Actions 页面点 Run workflow
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select latest Xcode
+        run: sudo xcode-select -s $(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      # 可选：MFi-v3 凭据。README 要求自行准备 certificate.p7b / identity.pk8，
+      # 放入 Reloc/Resources/MFi/。没有这两个文件也能编译，但运行时 MFi-v3 鉴权不可用。
+      # 有凭据的话，先在仓库 Settings → Secrets → Actions 里加两个 secret：
+      #   MFI_CERT_P7B     = base64 后的 certificate.p7b
+      #   MFI_IDENTITY_PK8 = base64 后的 identity.pk8
+      # （本地生成：base64 -i certificate.p7b | pbcopy）
+      - name: Restore MFi credentials (if secrets exist)
+        run: |
+          if [ -n "${{ secrets.MFI_CERT_P7B }}" ]; then
+            mkdir -p Reloc/Resources/MFi
+            echo "${{ secrets.MFI_CERT_P7B }}" | base64 -d > Reloc/Resources/MFi/certificate.p7b
+            echo "${{ secrets.MFI_IDENTITY_PK8 }}" | base64 -d > Reloc/Resources/MFi/identity.pk8
+          else
+            echo "No MFi secrets set; building without MFi credentials (MFi auth will not work at runtime)."
+          fi
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build (unsigned)
+        run: |
+          xcodebuild build \
+            -project Reloc.xcodeproj \
+            -scheme Reloc \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Package unsigned IPA
+        run: |
+          rm -rf build/Payload && mkdir -p build/Payload
+          ditto build/DerivedData/Build/Products/Release-iphoneos/Reloc.app build/Payload/Reloc.app
+          (cd build && zip -qr Reloc.ipa Payload)
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Reloc-unsigned
+          path: build/Reloc.ipa
+          retention-days: 30
+
+# 安装未签名 IPA（没有 Mac 也能装）：
+#   免费路线：AltStore（Windows 上装 AltServer + 免费 Apple ID，证书 7 天有效，到期重签）
+#             或 ESign / SideStore（手机端直接签，免费 Apple ID 同样 7 天）
+#   付费路线：Apple Developer Program（$99/年），用 fastlane match 把证书和描述文件
+#             存成 GitHub Secrets，让 Actions 直接打出已签名的 IPA，可 Ad Hoc 装到指定设备。
