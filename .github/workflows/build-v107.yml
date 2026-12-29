@@ -4,7 +4,7 @@
 # 仓库是公开的，GitHub Actions 对公开仓库免费，不耗免费额度。
 # 产物是未签名 IPA，安装方式见文件末尾注释。
 
-name: Build IPA
+name: Build v1.0.7 IPA
 
 on:
   workflow_dispatch: # 手动触发：在 Actions 页面点 Run workflow
@@ -14,7 +14,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 
